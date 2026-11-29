@@ -1,0 +1,20 @@
+{
+  "name": "primewire-nuvio-addon",
+  "version": "2.1.0",
+  "private": true,
+  "description": "Nuvio / Stremio addon for PrimeWire movie sources",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "cheerio": "1.1.2",
+    "cors": "2.8.6",
+    "express": "4.22.3",
+    "playwright-core": "1.58.2"
+  }
+}
+
+
+
+

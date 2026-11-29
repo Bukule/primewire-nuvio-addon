@@ -1,0 +1,23 @@
+services:
+  primewire:
+    build: .
+    image: primewire-nuvio-addon:2.1
+    container_name: primewire-2.1
+    restart: unless-stopped
+    ports:
+      - "17007:7000"
+    shm_size: "1gb"
+    volumes:
+      - ./data:/app/data
+    environment:
+      PORT: "7000"
+      CONFIG_PATH: "/app/data/config.json"
+      ADDON_URL: "${PRIMEWIRE_ADDON_URL:-}"
+      RESOLVE_TIMEOUT_MS: "${RESOLVE_TIMEOUT_MS:-18000}"
+      RESOLVE_CONCURRENCY: "${RESOLVE_CONCURRENCY:-8}"
+      RESOLVE_LIMIT: "${RESOLVE_LIMIT:-30}"
+      RESOLVE_BUDGET_MS: "${RESOLVE_BUDGET_MS:-30000}"
+      RESOLVE_PER_HOST: "${RESOLVE_PER_HOST:-2}"
+      MIN_MEDIA_SECONDS: "${MIN_MEDIA_SECONDS:-180}"
+      TARGET_STREAMS: "${TARGET_STREAMS:-4}"
+      STREAM_CACHE_MS: "${STREAM_CACHE_MS:-600000}"
