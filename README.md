@@ -6,9 +6,7 @@ linket lejátszható HLS-/MP4-folyammá alakítja.
 
 **Verzió: 2.1.0** – Docker image: `primewire-nuvio-addon:2.1`, konténer: `primewire-2.1`.
 
-A felépítés az [aniwaves.tv-hhtp-addon](https://github.com/Bukule/aniwaves.tv-hhtp-addon)
-mintáját követi: Express-alapú addon-szerver, headless Chromium a beágyazott lejátszók
-feloldásához, valamint saját média-relay a HLS-szegmensek továbbításához.
+
 
 ## Mit tud
 
