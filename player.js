@@ -1,4 +1,5 @@
 const { chromium } = require('playwright-core');
+const { resolveDirect } = require('./hosters/direct');
 
 const executablePath = process.env.CHROME_PATH || undefined;
 let timeoutMs = Number(process.env.RESOLVE_TIMEOUT_MS || 18_000);
@@ -486,6 +487,21 @@ async function resolve(embed, { budgetMs } = {}) {
   // A várakozás a böngésző-sorra is beleszámít az időkeretbe, különben egy
   // később indult feloldás túllépheti a hívó teljes határidejét.
   const deadline = Date.now() + total;
+
+  // 1) Közvetlen HTTP-s feloldás (böngésző nélkül): Voe, Filemoon/Byse,
+  //    Vidmoly, Vidara, StreamRuby, Mixdrop, ... — ha sikerül, sokkal gyorsabb.
+  try {
+    const directBudget = Math.max(1500, Math.min(6000, total));
+    const direct = await Promise.race([
+      resolveDirect(embed).catch(() => null),
+      new Promise(resolve => setTimeout(() => resolve(null), directBudget))
+    ]);
+    if (direct) return direct;
+  } catch (e) {
+    /* marad a böngésző */
+  }
+
+  // 2) Chromium fallback (JS-only / Cloudflare-es hosterek).
   return withSlot(async () => {
     if (deadline - Date.now() < 1500) return null;
     const first = await attempt(embed, deadline).catch(() => null);

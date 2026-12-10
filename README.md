@@ -4,7 +4,7 @@ Saját gépen (vagy otthoni szerveren) futtatható kiegészítő, amely a **prim
 található filmek forrásait jeleníti meg a **Nuvio** (és a Stremio) számára, majd a kiválasztott
 linket lejátszható HLS-/MP4-folyammá alakítja.
 
-**Verzió: 2.1.0** – Docker image: `primewire-nuvio-addon:2.1`, konténer: `primewire-2.1`.
+**Verzió: 2.2.1** – Docker image: `primewire-nuvio-addon:2.2.1`, konténer: `primewire-2.2`.
 
 
 
@@ -54,7 +54,7 @@ linket lejátszható HLS-/MP4-folyammá alakítja.
 
 Az image a Google Chrome-ot telepíti (a Debian-féle Chromiumból hiányzik a H.264/AAC, ami
 nélkül a beágyazó lejátszók el sem indulnak), ezért ~1,3 GB. Az állapot a
-`http://127.0.0.1:17007/api/health` címen ellenőrizhető, a konténer (`primewire-2.1`) naplója
+`http://127.0.0.1:17007/api/health` címen ellenőrizhető, a konténer (`primewire-2.2`) naplója
 a `docker compose logs -f` paranccsal.
 
 ## Beállítások böngészőből (`/configure`)
@@ -173,7 +173,7 @@ nélkül, pl. automatizált telepítésnél akarod rögzíteni az értékeket.
 | `VERIFY_SEGMENTS` | `0` | `1` esetén az elsõ szegmens letölthetõségét is ellenõrzi (lassabb, de szigorúbb). |
 | `STREAM_CACHE_MS` | `600000` | Egy film forráslistájának gyorsítótárazása. |
 | `WARM_BROWSER` | `1` | `0` esetén indításkor nem indítja el a böngészőt. |
-| `RELAY_LIFETIME_MS` | `2700000` | A relay-bejegyzések élettartama. |
+| `RELAY_LIFETIME_MS` | `14400000` | A relay-bejegyzések alapértelmezett élettartama (4 óra). |
 
 ## Több forrás megjelenítése
 

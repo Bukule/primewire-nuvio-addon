@@ -2,7 +2,7 @@ const { createHash } = require('node:crypto');
 const { Readable } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 
-const lifetime = Number(process.env.RELAY_LIFETIME_MS || 45 * 60_000);
+const lifetime = Number(process.env.RELAY_LIFETIME_MS || 4 * 60 * 60_000);
 const playlistCacheMs = 30_000;
 
 const roots = new Map();
@@ -134,7 +134,12 @@ async function refreshEntry(entry) {
 async function serveMedia(req, res) {
   const id = req.params.key;
   const entry = roots.get(id);
-  if (!entry || entry.expires < Date.now()) return res.status(404).json({ error: 'stream expired' });
+  if (!entry) return res.status(404).json({ error: 'stream expired' });
+  // Lejárt bejegyzésnél előbb frissítünk (újra feloldjuk a forrást); ha az nem megy,
+  // a forrás-URL-t még megpróbáljuk, és csak a forrás hibája esetén adunk hibát.
+  if (entry.expires < Date.now()) {
+    await refreshEntry(entry).catch(() => false);
+  }
   const playlist = req.params.ext === 'm3u8' || entry.format === 'hls';
   // MP4-nél akkor is range-kérést küldünk, ha a kliens nem tett: így a nagy
   // fájloknál a CDN azonnal streamel, nem kell a teljes fájlt megnyitni.
@@ -186,7 +191,10 @@ async function serveMedia(req, res) {
 async function serveAsset(req, res) {
   const key = req.params.key;
   const entry = assets.get(key);
-  if (!entry || entry.expires < Date.now()) return res.status(404).end();
+  if (!entry) return res.status(404).end();
+  // Lejárt szegmens-bejegyzést is megpróbálunk kiszolgálni: a forrás-URL gyakran
+  // még él, és a hosszú filmeknél így nem áll meg a lejátszás ~45 perc után.
+  if (entry.expires < Date.now()) entry.expires = Date.now() + lifetime;
   const isPlaylist = key.endsWith('.m3u8');
   try {
     if (isPlaylist && entry.playlist?.expires > Date.now()) {

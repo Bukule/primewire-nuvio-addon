@@ -1,8 +1,8 @@
 services:
   primewire:
     build: .
-    image: primewire-nuvio-addon:2.1
-    container_name: primewire-2.1
+    image: primewire-nuvio-addon:2.2.1
+    container_name: primewire-2.2
     restart: unless-stopped
     ports:
       - "17007:7000"
@@ -21,3 +21,4 @@ services:
       MIN_MEDIA_SECONDS: "${MIN_MEDIA_SECONDS:-180}"
       TARGET_STREAMS: "${TARGET_STREAMS:-4}"
       STREAM_CACHE_MS: "${STREAM_CACHE_MS:-600000}"
+      RELAY_LIFETIME_MS: "${RELAY_LIFETIME_MS:-14400000}"
