@@ -39,6 +39,11 @@ function concurrencyOptions(current) {
   return select('concurrency', values, current, value => value + ' böngésző');
 }
 
+function perResolutionOptions(current) {
+  return select('perResolution', [0, 1, 2, 3], current, value =>
+    value === 0 ? 'Ki (nincs felbontás szerinti limit)' : value + ' találat / felbontás');
+}
+
 function renderPage({ settings, version, manifestUrl, liteManifestUrl, saved, reset, presets }) {
   const presetButtons = Object.entries(presets).map(([key, preset]) =>
     '<button class="preset" type="submit" name="preset" value="' + key + '" formnovalidate>' +
@@ -141,6 +146,11 @@ button.ghost:hover{border-color:var(--accent)}
           <label for="targetStreams">Célforrások száma</label>
           <input type="number" id="targetStreams" name="targetStreams" min="0" max="12" step="1" value="${escapeHtml(settings.targetStreams)}">
           <div class="hint">Ha ennyi működő forrás összegyűlt, azonnal visszatér, és nem várja meg a lassú hosztokat. 0 = kikapcsolva.</div>
+        </div>
+        <div class="field">
+          <label for="perResolution">Felbontásonkénti találatok</label>
+          ${perResolutionOptions(settings.perResolution)}
+          <div class="hint">Bekapcsolva felbontásonként ennyi forrás kerül a listára, a legnagobbtól a legkisebbig. Ilyenkor a Célforrások száma helyett ez a cél érvényesül; a Vizsgált linkek és az időkeret továbbra is korlátoz. Alapból ki van kapcsolva.</div>
         </div>
       </div>
     </section>

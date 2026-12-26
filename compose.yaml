@@ -1,7 +1,7 @@
 services:
   primewire:
     build: .
-    image: primewire-nuvio-addon:2.2.1
+    image: primewire-nuvio-addon:2.3.0
     container_name: primewire-2.2
     restart: unless-stopped
     ports:
@@ -11,6 +11,9 @@ services:
       - ./data:/app/data
     environment:
       PORT: "7000"
+      DISPLAY: ":99"
+      # 0 = headful (Xvfb kijelzőn), így a Cloudflare-védett hosztok is mennek.
+      CHROME_HEADLESS: "${CHROME_HEADLESS:-0}"
       CONFIG_PATH: "/app/data/config.json"
       ADDON_URL: "${PRIMEWIRE_ADDON_URL:-}"
       RESOLVE_TIMEOUT_MS: "${RESOLVE_TIMEOUT_MS:-18000}"
@@ -20,5 +23,7 @@ services:
       RESOLVE_PER_HOST: "${RESOLVE_PER_HOST:-2}"
       MIN_MEDIA_SECONDS: "${MIN_MEDIA_SECONDS:-180}"
       TARGET_STREAMS: "${TARGET_STREAMS:-4}"
+      PER_RESOLUTION: "${PER_RESOLUTION:-0}"
       STREAM_CACHE_MS: "${STREAM_CACHE_MS:-600000}"
       RELAY_LIFETIME_MS: "${RELAY_LIFETIME_MS:-14400000}"
+    stop_grace_period: 20s

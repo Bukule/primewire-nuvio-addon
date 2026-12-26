@@ -146,6 +146,7 @@ app.post('/configure', (req, res) => {
     concurrency: req.body.concurrency,
     minDuration: req.body.minDuration,
     targetStreams: req.body.targetStreams,
+    perResolution: req.body.perResolution,
     verifySegments: Boolean(req.body.verifySegments),
     streamCacheMs: Number.isFinite(cacheMinutes) ? Math.round(cacheMinutes * 60_000) : undefined
   });
@@ -216,6 +217,49 @@ function rankOf(link) {
   return qualityRank[qualityOf(link.file)] ?? -1;
 }
 
+// A felbontás-csoportosításhoz a link nevében lévő minőségjelzést használjuk
+// (pl. 1080p / 720p / 480p / 360p). A 4K-t 2160-ként kezeljük.
+function bucketFromQuality(quality) {
+  const value = String(quality || '').toUpperCase();
+  if (!value) return 'unknown';
+  if (value === '4K' || value === '2160P') return '2160';
+  return value.replace(/P$/, '');
+}
+
+function bucketFromHeight(height) {
+  const value = Number(height) || 0;
+  if (value <= 0) return '';
+  if (value >= 2160) return '2160';
+  if (value >= 1440) return '1440';
+  if (value >= 1080) return '1080';
+  if (value >= 720) return '720';
+  if (value >= 480) return '480';
+  if (value >= 360) return '360';
+  return String(Math.round(value));
+}
+
+function predictedBucket(link) {
+  return bucketFromQuality(qualityOf(link?.file) || qualityOf(link?.embed));
+}
+
+function resolutionBucket(link, media) {
+  return bucketFromHeight(media?.height) || predictedBucket(link);
+}
+
+function rankFromHeight(height) {
+  const value = Number(height) || 0;
+  if (value <= 0) return null;
+  if (value >= 2160) return 4;
+  if (value >= 1080) return 3;
+  if (value >= 720) return 2;
+  if (value >= 480) return 1;
+  return 0;
+}
+
+function rankOfMedia(link, media) {
+  return rankFromHeight(media?.height) ?? rankOf(link);
+}
+
 function durationText(seconds) {
   if (!Number.isFinite(seconds) || seconds <= 0) return '';
   const total = Math.round(seconds);
@@ -225,7 +269,8 @@ function durationText(seconds) {
 }
 
 function describe(link, media) {
-  const quality = qualityOf(link.file) || qualityOf(link.embed);
+  const quality = qualityOf(link.file) || qualityOf(link.embed) ||
+    (Number(media.height) > 0 ? media.height + 'P' : '');
   const lines = [quality || (media.format === 'hls' ? 'HLS' : 'MP4')];
   if (link.file) lines.push(link.file);
   if (link.size) lines.push(link.size);
@@ -235,7 +280,7 @@ function describe(link, media) {
 }
 
 function score(link, media) {
-  return (rankOf(link) + 1) * 10 + (media.format === 'mp4' ? 1 : 0);
+  return (rankOfMedia(link, media) + 1) * 10 + (media.format === 'mp4' ? 1 : 0);
 }
 
 // A PrimeWire a szerverlistát szolgáltatók szerint adja, de a lassan vagy
@@ -294,8 +339,11 @@ function createQueue() {
 // utasítja el), a linkeket viszont már közben, párhuzamosan oldja fel. A
 // határidő után nem kezd új linkbe, így a válaszidő korlátozott marad.
 // target > 0 esetén ennyi egyedi, működő forrás után azonnal visszatér, nem
-// várja meg a lassú hosztokat.
-async function resolveStreams(servers, { deadline, limit, concurrency, perHost, target }) {
+// várja meg a lassú hosztokat. perResolution > 0 esetén a cél nem a teljes
+// darabszám, hanem hogy minden előforduló felbontásból ennyi forrás legyen.
+async function resolveStreams(servers, { deadline, limit, concurrency, perHost, target, perResolution = 0 }) {
+  const perRes = Math.max(0, Number(perResolution) || 0);
+  const quotaEnabled = perRes > 0;
   const queue = createQueue();
   const results = [];
   const links = [];
@@ -303,13 +351,29 @@ async function resolveStreams(servers, { deadline, limit, concurrency, perHost, 
   const seenFile = new Set();
   const seenMedia = new Set();
   const keptByHost = new Map();
+  const bucketCounts = new Map();
+  const expectedBuckets = new Set();
+  if (quotaEnabled) {
+    for (const server of servers) {
+      const bucket = predictedBucket(server);
+      if (bucket !== 'unknown') expectedBuckets.add(bucket);
+    }
+  }
   let finished = false;
   let signal;
   const finishedPromise = new Promise(resolve => { signal = resolve; });
   const stop = () => {
     if (finished) return;
     finished = true;
+    try { queue.close(); } catch { /* ignore */ }
     signal();
+  };
+  const quotaDone = () => {
+    if (!quotaEnabled || expectedBuckets.size === 0) return false;
+    for (const bucket of expectedBuckets) {
+      if ((bucketCounts.get(bucket) || 0) < perRes) return false;
+    }
+    return true;
   };
 
   const producer = (async () => {
@@ -317,11 +381,19 @@ async function resolveStreams(servers, { deadline, limit, concurrency, perHost, 
       if (finished) break;
       if (queue.sent >= limit) break;
       if (Date.now() >= deadline - 1500) break;
+      const host = server.name.toLowerCase();
+      if ((keptByHost.get(host) || 0) >= perHost) continue;
+      const predicted = predictedBucket(server);
+      if (quotaEnabled && predicted !== 'unknown' &&
+          (bucketCounts.get(predicted) || 0) >= perRes) continue;
       const embed = await site.embedFor(server.key, { deadline }).catch(() => null);
-      if (!embed) continue;
+      if (!embed || finished) continue;
       const embedKey = embed.replace(/\/+$/, '').toLowerCase();
       if (seenEmbed.has(embedKey)) continue;
       const link = { ...server, embed };
+      const linkBucket = predictedBucket(link);
+      if (quotaEnabled && linkBucket !== 'unknown' &&
+          (bucketCounts.get(linkBucket) || 0) >= perRes) continue;
       const fileKey = link.file ? link.name.toLowerCase() + '|' + link.file.toLowerCase() : '';
       if (fileKey && seenFile.has(fileKey)) continue;
       seenEmbed.add(embedKey);
@@ -352,7 +424,13 @@ async function resolveStreams(servers, { deadline, limit, concurrency, perHost, 
         seenMedia.add(media.url);
         results.push({ link, media });
         keptByHost.set(host, (keptByHost.get(host) || 0) + 1);
-        if (target > 0 && results.length >= target) stop();
+        if (quotaEnabled) {
+          const bucket = resolutionBucket(link, media);
+          bucketCounts.set(bucket, (bucketCounts.get(bucket) || 0) + 1);
+          if (quotaDone()) stop();
+        } else if (target > 0 && results.length >= target) {
+          stop();
+        }
       }
     }
   };
@@ -418,23 +496,31 @@ async function findStreams(req, type, id) {
     }];
   }
 
+  const perResolution = Math.max(0, Number(settings.perResolution) || 0);
   const { resolved, links } = await resolveStreams(servers, {
     deadline, limit: settings.limit, concurrency: settings.concurrency,
-    perHost: settings.perHost, target: settings.targetStreams
+    perHost: settings.perHost,
+    target: perResolution > 0 ? 0 : settings.targetStreams,
+    perResolution
   });
   resolved.sort((a, b) => score(b.link, b.media) - score(a.link, a.media));
   // Versenyhelyzet miatt előfordulhat, hogy egy hosztról több link is
   // feloldódik egyszerre; a listára szolgáltatónként csak a legjobbak kerülnek,
-  // de ugyanaz a média csak egyszer jelenik meg.
+  // de ugyanaz a média csak egyszer jelenik meg. Felbontásonkénti limit esetén
+  // felbontásonként is legfeljebb ennyi marad.
   const hostCount = new Map();
+  const resolutionCount = new Map();
   const seenMedia = new Set();
   const picked = resolved.filter(({ link, media }) => {
     if (seenMedia.has(media.url)) return false;
+    const bucket = resolutionBucket(link, media);
+    if (perResolution > 0 && (resolutionCount.get(bucket) || 0) >= perResolution) return false;
     const host = link.name.toLowerCase();
     const count = hostCount.get(host) || 0;
     if (count >= settings.perHost) return false;
     seenMedia.add(media.url);
     hostCount.set(host, count + 1);
+    if (perResolution > 0) resolutionCount.set(bucket, (resolutionCount.get(bucket) || 0) + 1);
     return true;
   });
   console.info('PrimeWire', type, id, servers.length + ' szerver →', links.length + ' link,',

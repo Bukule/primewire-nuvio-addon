@@ -4,9 +4,7 @@ Saját gépen (vagy otthoni szerveren) futtatható kiegészítő, amely a **prim
 található filmek forrásait jeleníti meg a **Nuvio** (és a Stremio) számára, majd a kiválasztott
 linket lejátszható HLS-/MP4-folyammá alakítja.
 
-**Verzió: 2.2.1** – Docker image: `primewire-nuvio-addon:2.2.1`, konténer: `primewire-2.2`.
-
-
+**Verzió: 2.3.0** – Docker image: `primewire-nuvio-addon:2.3.0`, konténer: `primewire-2.2`.
 
 ## Mit tud
 
@@ -90,12 +88,19 @@ a forrás-gyorsítótár törlődik, így a következő forráskérés már az �
 | Tükrök szolgáltatónként | Egy szolgáltatótól hány forrás jelenjen meg (1–4). 2 = `Voe` és `Voe 2`. |
 | Vizsgált linkek felső határa | Egy filmnél legfeljebb hány PrimeWire-linket próbál feloldani. |
 | Célforrások száma | Ha ennyi működő forrás összegyűlt, azonnal visszatér, és nem várja meg a lassú hosztokat. `0` = kikapcsolva. |
+| Felbontásonkénti találatok | Felbontásonként legfeljebb ennyi forrás (0 = ki, 1–3). Bekapcsolva a lista a legnagyobbtól a legkisebbig rendeződik, és a Célforrások száma helyett ez a cél érvényesül. |
 | Teljes időkeret | A feloldás felső ideje; `0` = korlátlan. 30 s a kiegyensúlyozott. |
 | Egy lejátszó felső ideje | Egy beágyazó megnyitására szánt idő. |
 | Párhuzamos böngészők | Egyszerre futó headless Chrome példányok száma. |
 | Minimális hossz | Ennél rövidebb videót (hirdetés, elõzetes) nem ad ki. |
 | Szegmens-ellenőrzés | Az elsõ szegmens letölthetõségét is ellenőrzi (szigorúbb, lassabb). |
 | Forráslista tárolása | A gyorsítótár ideje; `Nincs gyorsítótár` esetén minden kérés frissen old fel. |
+
+A PrimeWire gyakran ugyanazt a filmet 1080p és 720p (néha 480p/360p) változatban is
+listázza. A **Felbontásonkénti találatok** beállítással a kiegészítő tovább keres, és
+minden elérhető felbontásból a legjobbakat tartja meg, a legnagyobbtól a legkisebbig.
+Nagyobb értékhez érdemes a **Vizsgált linkek felső határát** és a **Teljes időkeretet** is
+növelni, különben a lassabban feloldható alsóbb felbontású linkek kimaradhatnak.
 
 A `data` mappa a `compose.yaml` mellett jön létre; a `config.json` mentése/áthelyezése
 megőrzi a beállításokat. A beállítási oldalt csak a helyi hálózatról használd.
@@ -169,11 +174,12 @@ nélkül, pl. automatizált telepítésnél akarod rögzíteni az értékeket.
 | `RESOLVE_BUDGET_MS` | `30000` | A linkfeloldás teljes időkerete (embed-címek + lejátszók). `0` = korlátlan. |
 | `RESOLVE_PER_HOST` | `2` | Egy szolgáltatótól legfeljebb ennyi forrás jelenjen meg (két lehetőség ugyanarra a linkre). |
 | `TARGET_STREAMS` | `4` | Ennyi működő forrás után azonnal visszatér, nem várja meg a lassú hosztokat. `0` = kikapcsolva. |
+| `PER_RESOLUTION` | `0` | Felbontásonként legfeljebb ennyi forrás (0 = ki, 1–3). Bekapcsolva a `TARGET_STREAMS` helyett ez a cél. |
 | `MIN_MEDIA_SECONDS` | `180` | Ennél rövidebb médiát (hirdetés, elõzetes, hibavideó) nem ad ki forrásként. |
 | `VERIFY_SEGMENTS` | `0` | `1` esetén az elsõ szegmens letölthetõségét is ellenõrzi (lassabb, de szigorúbb). |
 | `STREAM_CACHE_MS` | `600000` | Egy film forráslistájának gyorsítótárazása. |
 | `WARM_BROWSER` | `1` | `0` esetén indításkor nem indítja el a böngészőt. |
-| `RELAY_LIFETIME_MS` | `14400000` | A relay-bejegyzések alapértelmezett élettartama (4 óra). |
+| `RELAY_LIFETIME_MS` | `2700000` | A relay-bejegyzések élettartama. |
 
 ## Több forrás megjelenítése
 

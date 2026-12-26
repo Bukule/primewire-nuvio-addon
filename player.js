@@ -1,3 +1,4 @@
+const https = require('https');
 const { chromium } = require('playwright-core');
 const { resolveDirect } = require('./hosters/direct');
 
@@ -70,7 +71,10 @@ async function getBrowser() {
   if (!starting) {
     starting = chromium.launch({
       executablePath,
-      headless: true,
+      // A Cloudflare-védett hosztok (Dood, Filemoon, Mixdrop) headless Chrome-ot
+      // blokkolnak, ezért alapból „headful” módban indulunk – a konténerben az
+      // Xvfb ad neki virtuális kijelzőt. CHROME_HEADLESS=1 esetén headless.
+      headless: process.env.CHROME_HEADLESS === '1',
       timeout: 20_000,
       args: [
         '--no-sandbox',
@@ -78,6 +82,7 @@ async function getBrowser() {
         '--disable-gpu',
         '--mute-audio',
         '--hide-scrollbars',
+        '--window-size=1280,800',
         '--autoplay-policy=no-user-gesture-required',
         '--disable-background-timer-throttling',
         '--disable-renderer-backgrounding'
@@ -478,6 +483,130 @@ async function attempt(embed, deadline) {
   }
 }
 
+// Egy adott URL első pár MB-jának lekérése a https modullal. Az undici-fetch
+// a Dood CDN-jénél (cloudatacdn) ECONNREFUSED-ot ad, a https.get viszont
+// ugyanarra a címre 206-ot – ezért itt szándékosan a https modult használjuk.
+function httpsRangeGet(url, { rangeBytes = probeBytes, timeoutMs = 8000, referer = 'https://playmogo.com/', redirects = 2 } = {}) {
+  return new Promise(resolve => {
+    let finished = false;
+    const done = value => {
+      if (finished) return;
+      finished = true;
+      resolve(value);
+    };
+    const request = https.get(url, {
+      timeout: timeoutMs,
+      headers: {
+        'user-agent': userAgent,
+        referer,
+        range: 'bytes=0-' + (rangeBytes - 1)
+      }
+    }, response => {
+      if ([301, 302, 303, 307, 308].includes(response.statusCode) && response.headers.location && redirects > 0) {
+        response.resume();
+        const next = new URL(response.headers.location, url).href;
+        return done(httpsRangeGet(next, { rangeBytes, timeoutMs, referer, redirects: redirects - 1 }));
+      }
+      const chunks = [];
+      let total = 0;
+      response.on('data', chunk => {
+        if (total < rangeBytes) {
+          chunks.push(chunk);
+          total += chunk.length;
+        }
+      });
+      response.on('end', () => {
+        const range = /bytes \d+-\d+\/(\d+)/.exec(response.headers['content-range'] || '');
+        done({
+          status: response.statusCode,
+          type: (response.headers['content-type'] || '').toLowerCase(),
+          size: Number(response.headers['content-length']) || null,
+          totalSize: range ? Number(range[1]) : null,
+          buffer: Buffer.concat(chunks)
+        });
+      });
+      response.on('error', () => done(null));
+    });
+    request.on('error', () => done(null));
+    request.on('timeout', () => { request.destroy(); done(null); });
+  });
+}
+
+// DoodStream/Playmogo: a beágyazó a /pass_md5 végpontról kapja a közvetlen MP4
+// alap-URL-jét, majd ehhez 10 véletlen karaktert, a tokent (a pass_md5 URL
+// utolsó szegmense) és a lejáratot fűzi. A lejátszó maga is ezt teszi; mi a
+// saját hálózati kérését kapjuk el, és a linket magunk rakjuk össze. Így nem
+// kell megvárni a Cloudflare-Turnstile-t és az üres oldalra váltó lejátszót.
+async function resolveDood(embed, deadline) {
+  const budget = Math.max(4000, Math.min(15000, deadline - Date.now()));
+  if (budget < 2500) return null;
+  const instance = await getBrowser();
+  const context = await instance.newContext({
+    viewport: { width: 1280, height: 800 },
+    locale: 'hu-HU'
+    // A userAgent-et szándékosan nem írjuk felül: a Cloudflare észleli, ha a
+    // beállított UA nem egyezik a böngésző valódi verziójával.
+  });
+  try {
+    const page = await context.newPage();
+    let passUrl = '';
+    let passBody = '';
+    page.on('response', async response => {
+      const url = response.url();
+      if (!/pass_md5/i.test(url)) return;
+      passUrl = url;
+      try { passBody = (await response.text()).trim(); } catch (error) { /* ignore */ }
+    });
+
+    await page.goto(embed, { waitUntil: 'commit', timeout: Math.min(15000, budget) }).catch(() => {});
+    const end = Date.now() + budget;
+    while (!passBody && Date.now() < end) {
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+    if (debug) console.info('Dood pass_md5:', Boolean(passBody), passUrl.slice(0, 90));
+    if (!passBody || !/^https?:\/\//.test(passBody)) return null;
+
+    const token = passUrl.split('/').pop();
+    if (!token) return null;
+    const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+    let suffix = '';
+    for (let i = 0; i < 10; i++) suffix += chars.charAt(Math.floor(Math.random() * chars.length));
+    const url = passBody + suffix + '?token=' + token + '&expiry=' + Date.now();
+
+    const left = Math.max(2500, Math.min(8000, deadline - Date.now()));
+    const probe = await httpsRangeGet(url, { timeoutMs: left });
+    if (debug) console.info('Dood probe:', probe ? probe.status + ' ' + probe.type + ' ' + probe.buffer.length + 'B' : 'null');
+    if (!probe || ![200, 206].includes(probe.status)) return null;
+    if (!/video\//.test(probe.type)) return null;
+    const magic = probe.buffer.toString('latin1', 4, 8);
+    if (!['ftyp', 'styp', 'moov', 'moof', 'free', 'wide'].includes(magic)) return null;
+
+    const duration = mp4Duration(probe.buffer);
+    if (duration !== null && duration < minDuration) return null;
+    const size = probe.totalSize || probe.size || 0;
+    if (duration === null && size && size < 12 * 1024 * 1024) return null;
+
+    if (debug) console.info('Dood közvetlen link', Math.round(duration || 0) + 's', size);
+    return {
+      url,
+      format: 'mp4',
+      headers: {
+        'user-agent': userAgent,
+        referer: 'https://playmogo.com/',
+        origin: 'https://playmogo.com'
+      },
+      playlist: null,
+      duration: duration ?? null,
+      embed
+    };
+  } finally {
+    await Promise.race([
+      context.close().catch(() => {}),
+      new Promise(resolve => setTimeout(resolve, 3000))
+    ]);
+  }
+}
+
 // budgetMs: ha meg van adva, ennyi idő alatt befejeződik a próbálkozás
 // (a hívó így összesített időkeretet tud betartani), különben a szokásos.
 async function resolve(embed, { budgetMs } = {}) {
@@ -501,7 +630,14 @@ async function resolve(embed, { budgetMs } = {}) {
     /* marad a böngésző */
   }
 
-  // 2) Chromium fallback (JS-only / Cloudflare-es hosterek).
+  // 2) Dood/Playmogo: a pass_md5 végpont válaszából magunk rakjuk össze a
+  //    közvetlen MP4 linket (a lejátszó Turnstile-védett és üres oldalra vált).
+  if (/dood|playmogo|ds2play/i.test(embed)) {
+    const dood = await withSlot(() => resolveDood(embed, deadline)).catch(() => null);
+    if (dood) return dood;
+  }
+
+  // 3) Chromium fallback (JS-only / Cloudflare-es hosterek).
   return withSlot(async () => {
     if (deadline - Date.now() < 1500) return null;
     const first = await attempt(embed, deadline).catch(() => null);

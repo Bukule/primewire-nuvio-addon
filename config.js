@@ -19,6 +19,10 @@ const DEFAULTS = Object.freeze({
   concurrency: Math.max(1, Math.min(16, integer(process.env.RESOLVE_CONCURRENCY, 8))),
   minDuration: Math.max(10, Math.min(3600, integer(process.env.MIN_MEDIA_SECONDS, 180))),
   targetStreams: Math.max(0, Math.min(12, integer(process.env.TARGET_STREAMS, 4))),
+  // Felbontásonként legfeljebb ennyi találat (0 = kikapcsolva). Bekapcsolva
+  // a listát felbontás szerint csökkenő sorrendben rendezzük, és a
+  // targetStreams helyett ez a cél érvényesül.
+  perResolution: Math.max(0, Math.min(3, integer(process.env.PER_RESOLUTION, 0))),
   verifySegments: process.env.VERIFY_SEGMENTS === '1',
   streamCacheMs: Math.max(0, Math.min(3_600_000, integer(process.env.STREAM_CACHE_MS, 600_000)))
 });
@@ -27,22 +31,22 @@ const PRESETS = Object.freeze({
   flash: {
     label: '10 mp alatt',
     description: 'Legfeljebb ~10 másodperc, jellemzően 3 forrás (2/hoszt).',
-    values: { perHost: 2, limit: 12, budgetMs: 9_500, timeoutMs: 12_000, concurrency: 8, minDuration: 180, targetStreams: 3, verifySegments: false, streamCacheMs: 600_000 }
+    values: { perHost: 2, limit: 12, budgetMs: 9_500, timeoutMs: 12_000, concurrency: 8, minDuration: 180, targetStreams: 3, perResolution: 0, verifySegments: false, streamCacheMs: 600_000 }
   },
   fast: {
     label: 'Gyors',
     description: 'Kevés várakozás, szolgáltatónként egy forrás.',
-    values: { perHost: 1, limit: 20, budgetMs: 20_000, timeoutMs: 15_000, concurrency: 8, minDuration: 180, targetStreams: 3, verifySegments: false, streamCacheMs: 600_000 }
+    values: { perHost: 1, limit: 20, budgetMs: 20_000, timeoutMs: 15_000, concurrency: 8, minDuration: 180, targetStreams: 3, perResolution: 0, verifySegments: false, streamCacheMs: 600_000 }
   },
   balanced: {
     label: 'Kiegyensúlyozott',
     description: 'Alapbeállítás: szolgáltatónként két forrás, 30 másodperces keret.',
-    values: { perHost: 2, limit: 30, budgetMs: 30_000, timeoutMs: 18_000, concurrency: 8, minDuration: 180, targetStreams: 4, verifySegments: false, streamCacheMs: 600_000 }
+    values: { perHost: 2, limit: 30, budgetMs: 30_000, timeoutMs: 18_000, concurrency: 8, minDuration: 180, targetStreams: 4, perResolution: 0, verifySegments: false, streamCacheMs: 600_000 }
   },
   max: {
     label: 'Maximum',
     description: 'Több tükör és hosszabb várakozás, a legtöbb működő forrás.',
-    values: { perHost: 3, limit: 40, budgetMs: 45_000, timeoutMs: 22_000, concurrency: 10, minDuration: 120, targetStreams: 8, verifySegments: false, streamCacheMs: 900_000 }
+    values: { perHost: 3, limit: 40, budgetMs: 45_000, timeoutMs: 22_000, concurrency: 10, minDuration: 120, targetStreams: 8, perResolution: 0, verifySegments: false, streamCacheMs: 900_000 }
   }
 });
 
@@ -54,6 +58,7 @@ const RULES = {
   concurrency: [1, 16],
   minDuration: [10, 3600],
   targetStreams: [0, 12],
+  perResolution: [0, 3],
   streamCacheMs: [0, 3_600_000]
 };
 
